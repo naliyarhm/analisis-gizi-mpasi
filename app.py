@@ -1,132 +1,168 @@
 import streamlit as st
 import pandas as pd
+from pathlib import Path
 
+# Konfigurasi halaman
 st.set_page_config(
-    page_title="Sistem Analisis Gizi MPASI",
-    page_icon="🥗",
+    page_title="Sistem Analisis Gizi Makanan MPASI",
+    page_icon="🍎",
     layout="wide"
 )
 
 st.title("Sistem Analisis Gizi Makanan MPASI")
-st.caption("Informasi dan perbandingan kandungan nutrisi bahan makanan")
+st.write("Informasi dan perbandingan kandungan nutrisi bahan makanan.")
 
-st.sidebar.header("Menu Utama")
-menu = st.sidebar.selectbox(
-    "Pilih menu",
-    ["Beranda", "Cari Informasi Makanan", "Bandingkan Makanan", "Informasi Dataset"]
-)
+# Membaca dataset yang berada dalam satu folder dengan app.py
+NAMA_FILE = "data-gizi-mpasi.csv"
 
-st.sidebar.divider()
-file = st.sidebar.file_uploader("Unggah dataset CSV", type=["csv"])
+@st.cache_data
+def muat_dataset():
+    lokasi_file = Path(__file__).parent / NAMA_FILE
+    if not lokasi_file.exists():
+        return None
+    data = pd.read_csv(lokasi_file)
+    data.columns = data.columns.astype(str).str.strip()
+    data = data.drop_duplicates()
+    return data
 
-if file is None:
-    st.info("Silakan unggah file dataset CSV untuk mulai menggunakan sistem.")
-    st.markdown("""
-    ### Tentang Sistem
-    Sistem ini digunakan untuk mencari dan membandingkan informasi kandungan
-    gizi bahan makanan MPASI berdasarkan dataset yang diunggah.
+df = muat_dataset()
 
-    **Fitur:**
-    - Pencarian informasi kandungan gizi makanan
-    - Perbandingan kandungan gizi dua makanan
-    - Informasi dan tampilan dataset
-    """)
+if df is None:
+    st.error(
+        f"File dataset '{NAMA_FILE}' tidak ditemukan. "
+        "Pastikan file CSV sudah diunggah ke repository GitHub "
+        "dan namanya sama persis."
+    )
     st.stop()
 
-try:
-    df = pd.read_csv(file)
-except Exception as e:
-    st.error(f"Dataset tidak dapat dibaca. Periksa format file CSV. Detail: {e}")
-    st.stop()
-
-# Pembersihan dasar sesuai alur notebook
-df.columns = df.columns.astype(str).str.strip()
-df = df.drop_duplicates()
-
+# Menentukan kolom yang berisi nama bahan/makanan
 kolom_nama = next(
-    (c for c in df.columns
-     if any(k in c.lower() for k in
-            ["nama", "bahan", "makanan", "pangan", "food"])),
+    (
+        kolom for kolom in df.columns
+        if any(kata in kolom.lower() for kata in
+               ["nama", "bahan", "makanan", "pangan", "food"])
+    ),
     None
 )
 
 if kolom_nama is None:
     st.error(
-        "Kolom nama makanan tidak ditemukan. Pastikan dataset memiliki "
-        "kolom dengan nama yang mengandung kata nama, bahan, makanan, pangan, atau food."
+        "Kolom nama makanan tidak ditemukan. "
+        "Periksa nama kolom pada dataset CSV."
     )
-    st.write("Kolom yang tersedia:", list(df.columns))
+    st.write("Kolom yang tersedia:", df.columns.tolist())
     st.stop()
 
-if menu == "Beranda":
-    st.subheader("Beranda")
-    st.write(
-        "Selamat datang di Sistem Analisis Gizi Makanan MPASI. "
-        "Gunakan menu di sebelah kiri untuk mencari atau membandingkan "
-        "kandungan gizi bahan makanan."
-    )
-    c1, c2 = st.columns(2)
-    c1.metric("Jumlah data makanan", len(df))
-    c2.metric("Jumlah jenis informasi/kolom", len(df.columns))
-    st.subheader("Pratinjau Dataset")
-    st.dataframe(df.head(10), use_container_width=True)
+# Menu utama
+menu = st.sidebar.selectbox(
+    "Pilih Menu",
+    [
+        "Cari Informasi Makanan",
+        "Bandingkan Makanan",
+        "Informasi Dataset"
+    ]
+)
 
-elif menu == "Cari Informasi Makanan":
-    st.subheader("Cari Informasi Makanan")
-    nama = st.text_input("Masukkan nama makanan", placeholder="Contoh: beras")
+if menu == "Cari Informasi Makanan":
+    st.header("Cari Informasi Kandungan Gizi")
+    nama = st.text_input(
+        "Masukkan nama makanan",
+        placeholder="Contoh: beras"
+    )
+
     if st.button("Cari", type="primary"):
         if not nama.strip():
             st.warning("Masukkan nama makanan terlebih dahulu.")
         else:
-            hasil = df[df[kolom_nama].astype(str).str.contains(
-                nama.strip(), case=False, na=False
-            )]
+            hasil = df[
+                df[kolom_nama].astype(str).str.contains(
+                    nama.strip(), case=False, na=False
+                )
+            ]
+
             if hasil.empty:
                 st.warning("Data makanan tidak ditemukan.")
             else:
-                st.success(f"Ditemukan {len(hasil)} data.")
-                st.dataframe(hasil, use_container_width=True)
+                st.success(f"Ditemukan {len(hasil)} data makanan.")
+                st.dataframe(hasil, use_container_width=True, hide_index=True)
 
 elif menu == "Bandingkan Makanan":
-    st.subheader("Bandingkan Kandungan Gizi")
-    pilihan = df[kolom_nama].dropna().astype(str).drop_duplicates().tolist()
-    col1, col2 = st.columns(2)
-    with col1:
-        nama1 = st.selectbox("Pilih makanan pertama", pilihan, index=0, key="makanan1")
-    with col2:
-        nama2 = st.selectbox(
-            "Pilih makanan kedua", pilihan,
-            index=min(1, len(pilihan)-1), key="makanan2"
-        ) if pilihan else None
+    st.header("Perbandingan Kandungan Gizi")
+    kolom1, kolom2 = st.columns(2)
+
+    with kolom1:
+        nama1 = st.text_input(
+            "Makanan 1",
+            placeholder="Masukkan nama makanan pertama"
+        )
+
+    with kolom2:
+        nama2 = st.text_input(
+            "Makanan 2",
+            placeholder="Masukkan nama makanan kedua"
+        )
 
     if st.button("Bandingkan", type="primary"):
-        if not pilihan:
-            st.warning("Tidak ada nama makanan yang tersedia dalam dataset.")
-        elif nama1 == nama2:
-            st.warning("Pilih dua makanan yang berbeda agar dapat dibandingkan.")
+        if not nama1.strip() or not nama2.strip():
+            st.warning("Masukkan kedua nama makanan.")
         else:
-            data1 = df[df[kolom_nama].astype(str) == nama1].iloc[0]
-            data2 = df[df[kolom_nama].astype(str) == nama2].iloc[0]
-            kolom_angka = df.select_dtypes(include="number").columns.tolist()
+            data1 = df[
+                df[kolom_nama].astype(str).str.contains(
+                    nama1.strip(), case=False, na=False
+                )
+            ]
+            data2 = df[
+                df[kolom_nama].astype(str).str.contains(
+                    nama2.strip(), case=False, na=False
+                )
+            ]
 
-            if not kolom_angka:
-                st.warning("Tidak ditemukan kolom numerik untuk dibandingkan.")
+            if data1.empty or data2.empty:
+                st.warning(
+                    "Salah satu atau kedua makanan tidak ditemukan. "
+                    "Periksa kembali nama makanan."
+                )
             else:
-                perbandingan = pd.DataFrame({
-                    nama1: data1[kolom_angka],
-                    nama2: data2[kolom_angka]
-                })
-                st.write(f"**{nama1} dibandingkan dengan {nama2}**")
-                st.dataframe(perbandingan, use_container_width=True)
+                kolom_angka = df.select_dtypes(include="number").columns
+
+                if len(kolom_angka) == 0:
+                    st.warning(
+                        "Tidak ada kolom numerik yang dapat dibandingkan "
+                        "pada dataset."
+                    )
+                else:
+                    hasil_banding = pd.DataFrame({
+                        "Kandungan Gizi": kolom_angka,
+                        str(data1.iloc[0][kolom_nama]): [
+                            data1.iloc[0][kolom] for kolom in kolom_angka
+                        ],
+                        str(data2.iloc[0][kolom_nama]): [
+                            data2.iloc[0][kolom] for kolom in kolom_angka
+                        ]
+                    })
+                    st.dataframe(
+                        hasil_banding,
+                        use_container_width=True,
+                        hide_index=True
+                    )
 
 elif menu == "Informasi Dataset":
-    st.subheader("Informasi Dataset")
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Jumlah baris", len(df))
-    c2.metric("Jumlah kolom", len(df.columns))
-    c3.metric("Data duplikat tersisa", int(df.duplicated().sum()))
-    st.write("**Jumlah data kosong setiap kolom**")
-    kosong = df.isnull().sum().rename("Jumlah Data Kosong").to_frame()
-    st.dataframe(kosong, use_container_width=True)
-    st.write("**Tabel Dataset**")
-    st.dataframe(df, use_container_width=True)
+    st.header("Informasi Dataset")
+    st.write("Ringkasan dataset bahan makanan MPASI.")
+    metrik1, metrik2 = st.columns(2)
+    metrik1.metric("Jumlah Data", len(df))
+    metrik2.metric("Jumlah Kolom", len(df.columns))
+
+    st.subheader("Nama Kolom")
+    st.write(df.columns.tolist())
+
+    st.subheader("Data Dataset")
+    st.dataframe(df, use_container_width=True, hide_index=True)
+
+    st.subheader("Pemeriksaan Data Kosong")
+    st.dataframe(
+        df.isnull().sum().rename("Jumlah Data Kosong").to_frame(),
+        use_container_width=True
+    )
+
+st.sidebar.caption("Sumber data: dataset CSV yang disediakan pengguna.")
